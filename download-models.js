@@ -1,67 +1,58 @@
 import fs from 'fs';
 import path from 'path';
-import https from 'https';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const BASE_URL = 'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/master/weights/';
-const MODELS = [
-  'tiny_face_detector_model-weights_manifest.json',
-  'tiny_face_detector_model-shard1',
-  'face_landmark_68_model-weights_manifest.json',
-  'face_landmark_68_model-shard1',
-  'face_recognition_model-weights_manifest.json',
-  'face_recognition_model-shard1',
-  'face_recognition_model-shard2'
-];
-
+const srcDir = path.join(__dirname, 'node_modules', '@vladmandic', 'face-api', 'model');
 const destDir = path.join(__dirname, 'public', 'models');
+
+const MODEL_FILES = [
+  'tiny_face_detector_model-weights_manifest.json',
+  'tiny_face_detector_model.bin',
+  'face_landmark_68_model-weights_manifest.json',
+  'face_landmark_68_model.bin',
+  'face_recognition_model-weights_manifest.json',
+  'face_recognition_model.bin'
+];
 
 if (!fs.existsSync(destDir)) {
   fs.mkdirSync(destDir, { recursive: true });
 }
 
-function downloadFile(url, dest) {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
-    https.get(url, (response) => {
-      if (response.statusCode === 302 || response.statusCode === 301) {
-        // Handle redirect
-        downloadFile(response.headers.location, dest).then(resolve).catch(reject);
-        return;
-      }
-      if (response.statusCode !== 200) {
-        reject(new Error(`Failed to get '${url}' (Status Code: ${response.statusCode})`));
-        return;
-      }
-      response.pipe(file);
-      file.on('finish', () => {
-        file.close();
-        console.log(`Downloaded: ${path.basename(dest)}`);
-        resolve();
-      });
-    }).on('error', (err) => {
-      fs.unlink(dest, () => {});
-      reject(err);
-    });
-  });
+function copyFile(src, dest) {
+  fs.copyFileSync(src, dest);
+  console.log(`Copied: ${path.basename(dest)}`);
+}
+
+function cleanupOldModels() {
+  const existingFiles = fs.readdirSync(destDir);
+  for (const file of existingFiles) {
+    if (!MODEL_FILES.includes(file)) {
+      fs.unlinkSync(path.join(destDir, file));
+      console.log(`Removed stale model file: ${file}`);
+    }
+  }
 }
 
 async function start() {
-  console.log('Downloading face-api.js models...');
-  for (const model of MODELS) {
-    const url = BASE_URL + model;
-    const dest = path.join(destDir, model);
-    try {
-      await downloadFile(url, dest);
-    } catch (err) {
-      console.error(`Error downloading ${model}:`, err.message);
+  console.log('Preparing face-api.js model files from installed package...');
+  cleanupOldModels();
+
+  for (const file of MODEL_FILES) {
+    const src = path.join(srcDir, file);
+    const dest = path.join(destDir, file);
+
+    if (!fs.existsSync(src)) {
+      console.error(`Missing source model file: ${src}`);
       process.exit(1);
     }
+
+    copyFile(src, dest);
   }
-  console.log('All models downloaded successfully!');
+
+  console.log('All face-api.js model files are ready in public/models.');
 }
 
 start();
