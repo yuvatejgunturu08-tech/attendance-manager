@@ -12,13 +12,13 @@ function App() {
   }, []);
 
   return (
-    <div className="app-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+    <div className="app-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative', paddingTop: 'env(safe-area-inset-top)' }}>
       
       <div className="ambient-orb ambient-orb-one"></div>
       <div className="ambient-orb ambient-orb-two"></div>
       <div className="ambient-orb ambient-orb-three"></div>
 
-      <main style={{ flexGrow: 1, zIndex: 1, paddingBottom: '3rem', position: 'relative' }}>
+      <main className="app-main" style={{ flexGrow: 1, zIndex: 1, paddingBottom: '3rem', position: 'relative' }}>
         {view === 'kiosk' ? (
           <BiometricKiosk onViewDashboard={() => setView('dashboard')} />
         ) : (

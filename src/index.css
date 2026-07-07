@@ -47,6 +47,10 @@
   padding: 0;
 }
 
+html {
+  font-size: 16px;
+}
+
 body {
   background: linear-gradient(135deg, #f8fbff 0%, #f4f7fb 100%);
   color: var(--text-main);
@@ -55,6 +59,19 @@ body {
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.app-shell {
+  min-height: 100dvh;
+}
+
+.app-main {
+  width: 100%;
+  padding-inline: clamp(0.9rem, 2.2vw, 1.5rem);
 }
 
 body::before,
@@ -928,43 +945,86 @@ input:checked + .slider:before {
 
 /* Mobile Viewports (max-width: 768px) */
 @media (max-width: 768px) {
+  .container-kiosk,
+  .dashboard-container {
+    padding: 0.9rem;
+  }
+
   .kiosk-grid {
     display: flex;
     flex-direction: column-reverse;
+    gap: 1rem;
   }
 
   .kiosk-column-roster {
-    height: 400px; /* Reduced scroll height on mobile to make the feed underneath visible */
+    height: auto;
+    min-height: 320px;
     padding: 1rem;
   }
 
   .kiosk-column-viewport {
-    height: auto; /* Allow auto height so everything flows cleanly on stacked views */
-    gap: 1.25rem;
+    height: auto;
+    gap: 1rem;
     padding: 1rem;
+  }
+
+  .kiosk-header {
+    margin-bottom: 1rem;
+    gap: 0.75rem;
+  }
+
+  .kiosk-header-title h1 {
+    font-size: 1.35rem;
+    line-height: 1.15;
+  }
+
+  .kiosk-header-title p {
+    font-size: 0.76rem;
   }
 
   .kiosk-header-controls {
     width: 100%;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.75rem;
+    align-items: stretch;
   }
   
   .kiosk-header-controls button {
     flex-grow: 1;
+    justify-content: center;
   }
 
   .dashboard-header {
     flex-direction: column;
     align-items: stretch;
+    padding: 1rem;
   }
 
   .dashboard-header button {
     width: 100%;
   }
 
+  .dashboard-tabs-container {
+    gap: 0.7rem;
+    padding-bottom: 0.2rem;
+  }
+
+  .dashboard-tabs-container button {
+    padding: 0.55rem 0.8rem;
+    white-space: nowrap;
+  }
+
   .modal-content {
     padding: 1.25rem;
+  }
+
+  .directory-controls {
+    align-items: stretch;
+  }
+
+  .directory-search-wrapper {
+    width: 100%;
+    flex-direction: column;
   }
   
   .directory-search-wrapper input {
@@ -973,6 +1033,16 @@ input:checked + .slider:before {
   
   .directory-controls button {
     width: 100%;
+  }
+
+  .section-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .btn {
+    padding: 0.72rem 1rem;
+    font-size: 0.82rem;
   }
 
   /* Compact Dashboard KPI Grid on tablet/mobile */
@@ -1022,17 +1092,27 @@ input:checked + .slider:before {
     grid-template-columns: 1fr;
     gap: 0.75rem;
   }
+
+  .kiosk-column-roster,
+  .kiosk-column-viewport {
+    padding: 0.9rem;
+  }
 }
 
 /* Extra Small Mobile (max-width: 480px) */
 @media (max-width: 480px) {
+  .container-kiosk,
+  .dashboard-container {
+    padding: 0.75rem;
+  }
+
   .kiosk-header-controls {
     flex-direction: column;
     align-items: stretch;
   }
 
   .kiosk-header-title h1 {
-    font-size: 1.5rem;
+    font-size: 1.4rem;
   }
 
   .footer-branding {
