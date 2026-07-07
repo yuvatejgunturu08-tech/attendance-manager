@@ -12,20 +12,11 @@ function App() {
   }, []);
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+    <div className="app-shell" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       
-      {/* Upper ambient glow to make the interface pop */}
-      <div style={{
-        position: 'absolute',
-        top: 0,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        width: '60%',
-        height: '300px',
-        background: 'radial-gradient(ellipse at top, rgba(20, 184, 166, 0.15) 0%, rgba(14, 165, 233, 0.03) 50%, transparent 80%)',
-        zIndex: 0,
-        pointerEvents: 'none'
-      }}></div>
+      <div className="ambient-orb ambient-orb-one"></div>
+      <div className="ambient-orb ambient-orb-two"></div>
+      <div className="ambient-orb ambient-orb-three"></div>
 
       <main style={{ flexGrow: 1, zIndex: 1, paddingBottom: '3rem', position: 'relative' }}>
         {view === 'kiosk' ? (

@@ -182,6 +182,173 @@ export const mockDb = {
     return JSON.parse(localStorage.getItem("whitehat_logs"));
   },
 
+  addEmployeeCredit: (employeeId, amount, reason = 'Manual reward') => {
+    const employees = mockDb.getEmployees();
+    const employee = employees.find(e => e.id === employeeId);
+
+    if (!employee) {
+      return { success: false, message: 'Employee not found.' };
+    }
+
+    const safeAmount = Number(amount) || 0;
+    if (safeAmount <= 0) {
+      return { success: false, message: 'Credit amount must be greater than zero.' };
+    }
+
+    const creditEntry = {
+      id: `CR-${Date.now()}`,
+      amount: safeAmount,
+      reason,
+      createdAt: new Date().toISOString(),
+      month: new Date().toISOString().slice(0, 7)
+    };
+
+    const existingCreditHistory = Array.isArray(employee.creditHistory) ? employee.creditHistory : [];
+    const updatedEmployee = {
+      ...employee,
+      creditHistory: [...existingCreditHistory, creditEntry],
+      totalCreditsThisMonth: (employee.totalCreditsThisMonth || 0) + safeAmount,
+      totalCreditsAllTime: (employee.totalCreditsAllTime || 0) + safeAmount
+    };
+
+    const employeeIndex = employees.findIndex(e => e.id === employeeId);
+    employees[employeeIndex] = updatedEmployee;
+    mockDb.saveEmployees(employees);
+
+    return {
+      success: true,
+      employee: updatedEmployee,
+      currentMonthCredits: updatedEmployee.totalCreditsThisMonth,
+      message: `${employee.name} received ${safeAmount} credit(s).`
+    };
+  },
+
+  getEmployeeMonthlyCredits: (employeeId) => {
+    const employees = mockDb.getEmployees();
+    const employee = employees.find(e => e.id === employeeId);
+    if (!employee) {
+      return { success: false, message: 'Employee not found.' };
+    }
+
+    const month = new Date().toISOString().slice(0, 7);
+    const monthlyEntries = (employee.creditHistory || []).filter(entry => entry.month === month);
+    const total = monthlyEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+
+    return {
+      success: true,
+      employeeId,
+      month,
+      totalCredits: total,
+      entries: monthlyEntries
+    };
+  },
+
+  getCompanyHolidayDates: () => {
+    const employees = mockDb.getEmployees();
+    const logs = mockDb.getLogs();
+
+    if (!employees.length) {
+      return [];
+    }
+
+    const datesWithLogs = new Set(logs.map(log => log.date));
+    const holidayDates = [];
+
+    datesWithLogs.forEach(date => {
+      const dayLogs = logs.filter(log => log.date === date);
+      const allAbsent = dayLogs.length > 0 && dayLogs.every(log => (log.status || '').toLowerCase() === 'absent');
+      const hasAllEmployees = dayLogs.length >= employees.length;
+
+      if (allAbsent && hasAllEmployees) {
+        holidayDates.push(date);
+      }
+    });
+
+    return holidayDates.sort();
+  },
+
+  updateEmployeeCredit: (employeeId, creditId, updates) => {
+    const employees = mockDb.getEmployees();
+    const employeeIndex = employees.findIndex(e => e.id === employeeId);
+    if (employeeIndex === -1) {
+      return { success: false, message: 'Employee not found.' };
+    }
+
+    const employee = employees[employeeIndex];
+    const creditHistory = Array.isArray(employee.creditHistory) ? employee.creditHistory : [];
+    const creditIndex = creditHistory.findIndex(entry => entry.id === creditId);
+
+    if (creditIndex === -1) {
+      return { success: false, message: 'Credit entry not found.' };
+    }
+
+    const previousAmount = Number(creditHistory[creditIndex].amount || 0);
+    const nextAmount = Number(updates.amount || 0);
+
+    if (nextAmount <= 0) {
+      return { success: false, message: 'Credit amount must be greater than zero.' };
+    }
+
+    const updatedEntry = {
+      ...creditHistory[creditIndex],
+      ...updates,
+      amount: nextAmount,
+      updatedAt: new Date().toISOString()
+    };
+
+    const updatedCreditHistory = [...creditHistory];
+    updatedCreditHistory[creditIndex] = updatedEntry;
+
+    const totalCreditsThisMonth = updatedCreditHistory
+      .filter(entry => entry.month === new Date().toISOString().slice(0, 7))
+      .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+
+    const updatedEmployee = {
+      ...employee,
+      creditHistory: updatedCreditHistory,
+      totalCreditsThisMonth,
+      totalCreditsAllTime: updatedCreditHistory.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)
+    };
+
+    employees[employeeIndex] = updatedEmployee;
+    mockDb.saveEmployees(employees);
+
+    return { success: true, employee: updatedEmployee, message: 'Credit updated successfully.' };
+  },
+
+  deleteEmployeeCredit: (employeeId, creditId) => {
+    const employees = mockDb.getEmployees();
+    const employeeIndex = employees.findIndex(e => e.id === employeeId);
+    if (employeeIndex === -1) {
+      return { success: false, message: 'Employee not found.' };
+    }
+
+    const employee = employees[employeeIndex];
+    const creditHistory = Array.isArray(employee.creditHistory) ? employee.creditHistory : [];
+    const creditEntry = creditHistory.find(entry => entry.id === creditId);
+
+    if (!creditEntry) {
+      return { success: false, message: 'Credit entry not found.' };
+    }
+
+    const filteredCreditHistory = creditHistory.filter(entry => entry.id !== creditId);
+    const totalCreditsThisMonth = filteredCreditHistory
+      .filter(entry => entry.month === new Date().toISOString().slice(0, 7))
+      .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+
+    const updatedEmployee = {
+      ...employee,
+      creditHistory: filteredCreditHistory,
+      totalCreditsThisMonth,
+      totalCreditsAllTime: filteredCreditHistory.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)
+    };
+
+    employees[employeeIndex] = updatedEmployee;
+    mockDb.saveEmployees(employees);
+
+    return { success: true, employee: updatedEmployee, message: 'Credit removed successfully.' };
+  },
+
   saveLogs: (logs) => {
     localStorage.setItem("whitehat_logs", JSON.stringify(logs));
   },
@@ -211,7 +378,7 @@ export const mockDb = {
   getShifts: () => SHIFTS,
   getBranches: () => BRANCHES,
 
-  // Perform Clock-In / Clock-Out Flow (Biometric Kiosk Logic - 9 AM to 8 PM Pharmacy timing)
+  // Perform a 4-scan daily attendance flow: 1) check-in, 2) check-out, 3) check-in, 4) check-out
   clockInOut: (employeeId, scannedDescriptor) => {
     const employees = mockDb.getEmployees();
     const employee = employees.find(e => e.id === employeeId);
@@ -233,7 +400,6 @@ export const mockDb = {
         try {
           registeredDescriptor = JSON.parse(registeredDescriptor);
         } catch (e) {
-          // If it was a mock string from the old database state
           return { success: false, message: "Old simulated signature detected. Please re-enroll face in Admin Dashboard." };
         }
       }
@@ -242,7 +408,6 @@ export const mockDb = {
         return { success: false, message: "Biometric profile is corrupted. Please re-enroll face." };
       }
 
-      // Compute Euclidean Distance
       let sum = 0;
       for (let i = 0; i < 128; i++) {
         sum += Math.pow((scannedDescriptor[i] || 0) - (registeredDescriptor[i] || 0), 2);
@@ -250,7 +415,7 @@ export const mockDb = {
       matchDistance = Math.sqrt(sum);
       matchConfidence = Math.max(0, Math.round((1 - matchDistance) * 100));
 
-      const threshold = 0.45; // Strict Euclidean distance threshold (per requirements)
+      const threshold = 0.45;
 
       console.log(`[Biometric Auth] Verifying ${employee.name} (${employee.id}): Dist=${matchDistance.toFixed(4)}, Conf=${matchConfidence}%, Threshold=${threshold}`);
 
@@ -268,91 +433,111 @@ export const mockDb = {
     const logs = mockDb.getLogs();
     const todayStr = new Date().toISOString().split("T")[0];
     const now = new Date();
-    const timeStr = now.toTimeString().split(" ")[0]; // HH:MM:SS
-
-    // Find today's log for this employee
-    const todayLogIndex = logs.findIndex(l => l.employeeId === employee.id && l.date === todayStr);
+    const timeStr = now.toTimeString().split(" ")[0];
 
     const shift = SHIFTS.standard;
+    let todayLogIndex = logs.findIndex(l => l.employeeId === employee.id && l.date === todayStr);
 
-    if (todayLogIndex === -1 || logs[todayLogIndex].checkIn === null) {
-      // Clock In Flow
-      let status = "On Time";
-      let lateMinutes = 0;
-      let penaltyDeduction = 0;
+    if (todayLogIndex === -1) {
+      todayLogIndex = logs.length;
+      logs.push({
+        id: `LOG-${employee.id}-${todayStr}`,
+        employeeId: employee.id,
+        date: todayStr,
+        checkIn: null,
+        checkOut: null,
+        status: "Absent",
+        workHours: 0,
+        overtimeHours: 0,
+        lateMinutes: 0,
+        penaltyDeduction: 0,
+        branch: "Gudivada Branch",
+        scanCount: 0,
+        lastPunchType: null,
+        attendanceState: "Not Started",
+        scanHistory: []
+      });
+    }
 
+    const currentLog = logs[todayLogIndex];
+    const nextScanCount = (currentLog.scanCount || 0) + 1;
+
+    if (nextScanCount > 4) {
+      return {
+        success: false,
+        message: `${employee.name} has already reached the daily scan limit for today.`
+      };
+    }
+
+    const isCheckIn = nextScanCount === 1 || nextScanCount === 3;
+    const isLunchBreak = nextScanCount === 2;
+    const isCheckout = nextScanCount === 4;
+
+    let status = "Active In";
+    let lateMinutes = 0;
+    let penaltyDeduction = 0;
+    let workHoursTotal = currentLog.workHours || 0;
+    let overtimeHours = currentLog.overtimeHours || 0;
+
+    if (isCheckIn) {
       const checkInHour = now.getHours();
       const checkInMin = now.getMinutes();
-
       const [thresholdHour, thresholdMin] = shift.lateThreshold.split(":").map(Number);
       const [startHour, startMin] = shift.start.split(":").map(Number);
-
       const thresholdTotal = (thresholdHour * 60) + thresholdMin;
       const checkInTotal = (checkInHour * 60) + checkInMin;
       const startTotal = (startHour * 60) + startMin;
 
-      if (checkInTotal > thresholdTotal) {
+      const isThirdScan = nextScanCount === 3;
+      if (isThirdScan && currentLog.scanHistory && currentLog.scanHistory.length > 1) {
+        const lunchScan = currentLog.scanHistory.find(entry => entry.step === 2);
+        if (lunchScan) {
+          const parseClockTime = (value) => {
+            const [hours, minutes] = String(value).split(':').map(Number);
+            const date = new Date(now);
+            date.setHours(hours, minutes, 0, 0);
+            return date;
+          };
+          const lunchTime = parseClockTime(lunchScan.time);
+          const currentTime = parseClockTime(timeStr);
+          const minutesAfterLunch = (currentTime.getTime() - lunchTime.getTime()) / 60000;
+
+          if (minutesAfterLunch > 60) {
+            status = "Late";
+            lateMinutes = Math.round(minutesAfterLunch - 60);
+            penaltyDeduction = lateMinutes * settings.latePenaltyPerMinute;
+          }
+        }
+      }
+
+      if (!isThirdScan && checkInTotal > thresholdTotal) {
         status = "Late";
         lateMinutes = checkInTotal - startTotal;
         penaltyDeduction = lateMinutes * settings.latePenaltyPerMinute;
+      } else if (isThirdScan && status !== 'Late') {
+        status = "Active In";
       }
 
-      const newLog = {
-        id: `LOG-${employee.id}-${todayStr}`,
-        employeeId: employee.id,
-        date: todayStr,
-        checkIn: timeStr,
-        checkOut: null,
-        status: status,
-        workHours: 0,
-        overtimeHours: 0,
-        lateMinutes: lateMinutes,
-        penaltyDeduction: penaltyDeduction,
-        branch: "Gudivada Branch"
-      };
-
-      if (todayLogIndex !== -1) {
-        logs[todayLogIndex] = newLog;
-      } else {
-        logs.push(newLog);
+      if (!currentLog.checkIn) {
+        currentLog.checkIn = timeStr;
       }
-
-      mockDb.saveLogs(logs);
-
-      return {
-        success: true,
-        type: "clock-in",
-        employee,
-        log: newLog,
-        distance: matchDistance,
-        confidence: matchConfidence,
-        message: `Welcome back, ${employee.name}! Face matched successfully at ${timeStr.substring(0, 5)} (Confidence: ${matchConfidence}%). Status: ${status}`
-      };
-    } else {
-      // Clock Out Flow
-      const currentLog = logs[todayLogIndex];
-
-      if (currentLog.checkOut !== null) {
-        return {
-          success: false,
-          message: `${employee.name} is already swiped OUT for today.`
-        };
-      }
-
-      // Calculate hours worked
-      const [inHour, inMin, inSec] = currentLog.checkIn.split(":").map(Number);
+      currentLog.lateMinutes = lateMinutes;
+      currentLog.penaltyDeduction = penaltyDeduction;
+      currentLog.attendanceState = "Active In";
+    } else if (isLunchBreak) {
+      currentLog.attendanceState = "Active In";
+      status = "Lunch Break";
+    } else if (isCheckout) {
+      const [inHour, inMin, inSec] = (currentLog.checkIn || "00:00:00").split(":").map(Number);
       const inTimeTotal = (inHour * 60) + inMin + (inSec / 60);
       const outTimeTotal = (now.getHours() * 60) + now.getMinutes() + (now.getSeconds() / 60);
 
-      let workHoursTotal = (outTimeTotal - inTimeTotal) / 60;
+      workHoursTotal = (outTimeTotal - inTimeTotal) / 60;
       if (workHoursTotal > 5) {
-        workHoursTotal = Math.max(0, workHoursTotal - 1); // 1 hour break deduction
+        workHoursTotal = Math.max(0, workHoursTotal - 1);
       }
-
       workHoursTotal = parseFloat(workHoursTotal.toFixed(2));
 
-      // Calculate overtime (standard shift is 10 net hours work, e.g. 9 AM to 8 PM minus 1 hr break)
-      let overtimeHours = 0;
       if (workHoursTotal > 10) {
         overtimeHours = parseFloat((workHoursTotal - 10).toFixed(2));
       }
@@ -360,19 +545,34 @@ export const mockDb = {
       currentLog.checkOut = timeStr;
       currentLog.workHours = workHoursTotal;
       currentLog.overtimeHours = overtimeHours;
-
-      logs[todayLogIndex] = currentLog;
-      mockDb.saveLogs(logs);
-
-      return {
-        success: true,
-        type: "clock-out",
-        employee,
-        log: currentLog,
-        distance: matchDistance,
-        confidence: matchConfidence,
-        message: `Goodbye, ${employee.name}! Face matched OUT successfully at ${timeStr.substring(0, 5)} (Confidence: ${matchConfidence}%). Net Hours: ${workHoursTotal} hrs.`
-      };
+      currentLog.attendanceState = "Checked Out";
+      status = "Checked Out";
     }
+
+    currentLog.scanCount = nextScanCount;
+    currentLog.lastPunchType = isCheckIn ? "check-in" : isLunchBreak ? "lunch-break" : "check-out";
+    currentLog.status = status;
+    currentLog.scanHistory = [
+      ...(currentLog.scanHistory || []),
+      {
+        step: nextScanCount,
+        label: isCheckIn ? (nextScanCount === 1 ? "Check In" : "Check In Again") : isLunchBreak ? "Lunch Break" : "Check Out",
+        time: timeStr,
+        type: currentLog.lastPunchType
+      }
+    ];
+
+    logs[todayLogIndex] = currentLog;
+    mockDb.saveLogs(logs);
+
+    return {
+      success: true,
+      type: isCheckIn ? "clock-in" : isLunchBreak ? "lunch-break" : "clock-out",
+      employee,
+      log: currentLog,
+      distance: matchDistance,
+      confidence: matchConfidence,
+      message: `${isCheckIn ? 'Welcome back' : isLunchBreak ? 'Lunch break logged' : 'Goodbye'}, ${employee.name}! Face matched successfully at ${timeStr.substring(0, 5)} (Confidence: ${matchConfidence}%). ${isCheckout ? `Net Hours: ${workHoursTotal} hrs.` : `Status: ${status}`}`
+    };
   }
 };

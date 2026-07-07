@@ -889,35 +889,37 @@ export default function BiometricKiosk({ onViewDashboard }) {
         // Draw corner brackets around face box using red/green/teal border color (Requirement 11)
         drawCornerBrackets(ctx, mirroredBoxX, box.y, box.width, box.height, faceBorderColorRef.current || (guideColor + '99'));
 
-        // Draw Translucent Face Mesh Contours (futuristic diagnostic mesh overlay)
-        ctx.strokeStyle = guideColor + '22'; // subtle translucent line
-        ctx.lineWidth = 1;
-        const lm = resizedFace.landmarks;
-        drawPath(ctx, lm.getJawOutline(), false, width);
-        drawPath(ctx, lm.getLeftEyeBrow(), false, width);
-        drawPath(ctx, lm.getRightEyeBrow(), false, width);
-        drawPath(ctx, lm.getNose(), false, width);
-        drawPath(ctx, lm.getLeftEye(), true, width);
-        drawPath(ctx, lm.getRightEye(), true, width);
-        drawPath(ctx, lm.getMouth(), true, width);
+        if (scannerState !== 'scanning') {
+          // Draw Translucent Face Mesh Contours (futuristic diagnostic mesh overlay)
+          ctx.strokeStyle = guideColor + '22'; // subtle translucent line
+          ctx.lineWidth = 1;
+          const lm = resizedFace.landmarks;
+          drawPath(ctx, lm.getJawOutline(), false, width);
+          drawPath(ctx, lm.getLeftEyeBrow(), false, width);
+          drawPath(ctx, lm.getRightEyeBrow(), false, width);
+          drawPath(ctx, lm.getNose(), false, width);
+          drawPath(ctx, lm.getLeftEye(), true, width);
+          drawPath(ctx, lm.getRightEye(), true, width);
+          drawPath(ctx, lm.getMouth(), true, width);
 
-        // Draw landmarks dots on top of the mesh
-        const landmarkPoints = resizedFace.landmarks.positions;
-        ctx.fillStyle = guideColor + 'dd';
-        
-        landmarkPoints.forEach(pt => {
-          const mX = width - pt.x;
-          ctx.beginPath();
-          ctx.arc(mX, pt.y, 2, 0, Math.PI * 2);
-          ctx.fill();
-        });
+          // Draw landmarks dots on top of the mesh
+          const landmarkPoints = resizedFace.landmarks.positions;
+          ctx.fillStyle = guideColor + 'dd';
+          
+          landmarkPoints.forEach(pt => {
+            const mX = width - pt.x;
+            ctx.beginPath();
+            ctx.arc(mX, pt.y, 2, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
 
         // Compute yaw/pitch ratios for telemetry display
-        const leftEyePt = getLandmarksAverage(lm.getLeftEye());
-        const rightEyePt = getLandmarksAverage(lm.getRightEye());
-        const noseTipPt = lm.getNose()[3];
-        const bridgeTopPt = lm.getNose()[0];
-        const chinPt = lm.getJawOutline()[8];
+        const leftEyePt = getLandmarksAverage(resizedFace.landmarks.getLeftEye());
+        const rightEyePt = getLandmarksAverage(resizedFace.landmarks.getRightEye());
+        const noseTipPt = resizedFace.landmarks.getNose()[3];
+        const bridgeTopPt = resizedFace.landmarks.getNose()[0];
+        const chinPt = resizedFace.landmarks.getJawOutline()[8];
         const dL = Math.abs(noseTipPt.x - leftEyePt.x);
         const dR = Math.abs(rightEyePt.x - noseTipPt.x);
         const yawVal = dL / dR;
@@ -927,13 +929,13 @@ export default function BiometricKiosk({ onViewDashboard }) {
 
         // Draw confidence rating / Match percentage overlay (Requirement 11)
         ctx.fillStyle = faceBorderColorRef.current || guideColor;
-        ctx.font = 'bold 10px Orbitron';
+        ctx.font = 'bold 10px Inter';
         ctx.textAlign = 'left';
         ctx.fillText(`MATCH: ${matchConfidence}`, mirroredBoxX, box.y - 8);
 
         // Draw location & orientation telemetry text near bottom-right
         ctx.fillStyle = guideColor + '99';
-        ctx.font = '8px Orbitron';
+        ctx.font = '8px Inter';
         ctx.textAlign = 'right';
         ctx.fillText(`LOC: [${Math.round(mirroredBoxX)}, ${Math.round(box.y)}, ${Math.round(box.width)}, ${Math.round(box.height)}]`, width - 15, height - 25);
         ctx.fillText(`YAW: ${yawVal.toFixed(2)} | PIT: ${pitchVal.toFixed(2)}`, width - 15, height - 37);
@@ -1124,7 +1126,7 @@ export default function BiometricKiosk({ onViewDashboard }) {
         
         {/* Left Column - Roster Directory */}
         <div className="glass-panel kiosk-column-roster">
-          <div style={{ marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '0.75rem' }}>
+          <div style={{ marginBottom: '1.5rem', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Active Staff Roster
             </h3>
@@ -1140,7 +1142,7 @@ export default function BiometricKiosk({ onViewDashboard }) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="form-input" 
-              style={{ fontSize: '0.85rem', padding: '0.6rem 0.85rem', width: '100%', background: '#0b0f19' }}
+              style={{ fontSize: '0.85rem', padding: '0.6rem 0.85rem', width: '100%', background: '#ffffff', color: '#0f172a' }}
             />
           </div>
 
@@ -1164,13 +1166,13 @@ export default function BiometricKiosk({ onViewDashboard }) {
                     padding: '0.75rem',
                     borderRadius: 'var(--radius-md)',
                     backgroundColor: isSelected ? 'rgba(20, 184, 166, 0.08)' : 'rgba(255, 255, 255, 0.01)',
-                    border: isSelected ? '1px solid var(--primary)' : '1px solid rgba(255,255,255,0.04)',
+                    border: isSelected ? '1px solid var(--primary)' : '1px solid rgba(148,163,184,0.16)',
                     cursor: 'pointer',
                     transition: 'all var(--transition-fast)'
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    <img src={emp.avatar} alt="avatar" style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#0b0f19' }} />
+                    <img src={emp.avatar} alt="avatar" style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f1f5f9' }} />
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{emp.name}</div>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{emp.id} • {emp.role}</div>
@@ -1213,7 +1215,7 @@ export default function BiometricKiosk({ onViewDashboard }) {
 
             {/* Neural Net Loading Indicator (Requirement 11 - Spinner) */}
             {!modelsLoaded ? (
-              <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#070b12', zIndex: 10 }}>
+              <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: 'rgba(248,250,252,0.95)', zIndex: 10 }}>
                 <div style={{ 
                   width: '36px', 
                   height: '36px', 
@@ -1261,7 +1263,7 @@ export default function BiometricKiosk({ onViewDashboard }) {
                 }} 
               />
             ) : (
-              <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#070b12' }}>
+              <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: 'rgba(248,250,252,0.95)' }}>
                 <svg width="48" height="48" fill="none" stroke="var(--primary)" strokeWidth="1.5" viewBox="0 0 24 24" className="animate-pulse">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15.182 15.182a4.5 4.5 0 0 1-6.364 0M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Z" />
                 </svg>
@@ -1400,7 +1402,7 @@ export default function BiometricKiosk({ onViewDashboard }) {
         <div className="modal-overlay">
           <div className="glass-panel modal-content" style={{ maxWidth: '420px', textAlign: 'center', border: '1px solid var(--primary-glow)', boxShadow: '0 0 30px var(--primary-glow)' }}>
             
-            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '0.5rem', marginBottom: '1.25rem', fontFamily: 'var(--font-mono)' }}>
+            <h3 style={{ fontSize: '0.9rem', color: 'var(--text-muted)', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.5rem', marginBottom: '1.25rem', fontFamily: 'var(--font-mono)' }}>
               BIOMETRIC FACE MATCH VERIFIED
             </h3>
 
@@ -1418,21 +1420,21 @@ export default function BiometricKiosk({ onViewDashboard }) {
                 {feedbackLog.log.status.toUpperCase()}
               </div>
 
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-main)', background: 'rgba(255,255,255,0.02)', padding: '0.75rem', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)' }}>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-main)', background: '#f8fafc', padding: '0.75rem', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.16)' }}>
                 {feedbackLog.message}
               </p>
 
               <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.75rem', marginTop: '0.5rem' }}>
-                <div style={{ background: '#0b0f19', padding: '0.5rem', borderRadius: '4px', textAlign: 'center' }}>
+                <div style={{ background: '#f8fafc', padding: '0.5rem', borderRadius: '4px', textAlign: 'center' }}>
                   <div style={{ color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Time Logged</div>
                   <div style={{ fontWeight: 600, color: 'var(--primary)' }}>
-                    {feedbackLog.type === 'clock-in' ? feedbackLog.log.checkIn.substring(0, 5) : feedbackLog.log.checkOut.substring(0, 5)}
+                    {feedbackLog.type === 'clock-in' ? feedbackLog.log.checkIn?.substring(0, 5) : feedbackLog.log.checkOut?.substring(0, 5)}
                   </div>
                 </div>
-                <div style={{ background: '#0b0f19', padding: '0.5rem', borderRadius: '4px', textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Verification Conf.</div>
+                <div style={{ background: '#f8fafc', padding: '0.5rem', borderRadius: '4px', textAlign: 'center' }}>
+                  <div style={{ color: 'var(--text-muted)', marginBottom: '0.2rem' }}>Scan Sequence</div>
                   <div style={{ fontWeight: 600, color: '#10b981' }}>
-                    {feedbackLog.confidence}%
+                    {feedbackLog.log.scanCount || 1}/4 • {feedbackLog.log.lastPunchType === 'check-in' ? 'Check In' : 'Check Out'}
                   </div>
                 </div>
               </div>
@@ -1453,7 +1455,7 @@ export default function BiometricKiosk({ onViewDashboard }) {
       <div className="glass-panel" style={{ padding: '1rem', fontSize: '0.8rem', color: 'var(--text-muted)', borderLeft: '3px solid var(--primary)', marginTop: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <p>To register new face profiles, administrators can navigate to the <strong>Admin Dashboard</strong> and click <strong>Enroll Face</strong> inside the Employee Directory.</p>
         <div style={{ display: 'flex', gap: '0.3rem', fontFamily: 'var(--font-mono)', fontSize: '0.65rem' }}>
-          <span style={{ padding: '0.15rem 0.35rem', background: '#1e293b', borderRadius: '4px', color: 'var(--text-main)' }}>Enter = Scan</span>
+          <span style={{ padding: '0.15rem 0.35rem', background: '#e2e8f0', borderRadius: '4px', color: '#0f172a' }}>Enter = Scan</span>
         </div>
       </div>
 

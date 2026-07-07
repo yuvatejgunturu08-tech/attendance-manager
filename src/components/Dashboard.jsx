@@ -28,6 +28,13 @@ export default function Dashboard({ onViewKiosk }) {
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [showEnrollWizard, setShowEnrollWizard] = useState(false);
   const [enrollEmpId, setEnrollEmpId] = useState(null);
+  const [creditModalEmployee, setCreditModalEmployee] = useState(null);
+  const [creditHistoryEmployee, setCreditHistoryEmployee] = useState(null);
+  const [creditAmount, setCreditAmount] = useState('');
+  const [creditReason, setCreditReason] = useState('');
+  const [editingCreditId, setEditingCreditId] = useState(null);
+  const [editingCreditAmount, setEditingCreditAmount] = useState('');
+  const [editingCreditReason, setEditingCreditReason] = useState('');
   
   // Add/Edit Form fields
   const [formName, setFormName] = useState('');
@@ -412,6 +419,68 @@ export default function Dashboard({ onViewKiosk }) {
   const handleDeleteEmployee = (id) => {
     if (confirm("Are you sure you want to remove this employee and all records?")) {
       mockDb.deleteEmployee(id);
+      refreshData();
+    }
+  };
+
+  const handleOpenCreditModal = (emp) => {
+    setCreditModalEmployee(emp);
+    setCreditAmount('');
+    setCreditReason('');
+  };
+
+  const handleOpenCreditHistoryModal = (emp) => {
+    setCreditHistoryEmployee(emp);
+    setEditingCreditId(null);
+    setEditingCreditAmount('');
+    setEditingCreditReason('');
+  };
+
+  const handleStartEditCredit = (entry) => {
+    setEditingCreditId(entry.id);
+    setEditingCreditAmount(entry.amount);
+    setEditingCreditReason(entry.reason || '');
+  };
+
+  const handleCancelEditCredit = () => {
+    setEditingCreditId(null);
+    setEditingCreditAmount('');
+    setEditingCreditReason('');
+  };
+
+  const handleSaveCreditEdit = (entry) => {
+    if (!creditHistoryEmployee) return;
+    const result = mockDb.updateEmployeeCredit(creditHistoryEmployee.id, entry.id, {
+      amount: editingCreditAmount,
+      reason: editingCreditReason || 'Reward'
+    });
+    if (result.success) {
+      refreshData();
+      setCreditHistoryEmployee(result.employee);
+      handleCancelEditCredit();
+    }
+  };
+
+  const handleDeleteCredit = (entry) => {
+    if (!creditHistoryEmployee) return;
+    if (confirm('Remove this credit award?')) {
+      const result = mockDb.deleteEmployeeCredit(creditHistoryEmployee.id, entry.id);
+      if (result.success) {
+        refreshData();
+        setCreditHistoryEmployee(result.employee);
+      }
+    }
+  };
+
+  const handleSubmitCredit = (e) => {
+    e.preventDefault();
+    if (!creditModalEmployee) return;
+
+    const result = mockDb.addEmployeeCredit(creditModalEmployee.id, creditAmount, creditReason || 'Manual reward');
+    if (result.success) {
+      setCreditModalEmployee(null);
+      setCreditAmount('');
+      setCreditReason('');
       refreshData();
     }
   };
@@ -816,24 +885,36 @@ export default function Dashboard({ onViewKiosk }) {
   };
 
   const metrics = getDailyMetrics();
+  const creditHistoryEntries = (creditHistoryEmployee?.creditHistory || [])
+    .slice()
+    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 
   // Live activity timeline
   const getTimelineLogs = () => {
     const sorted = [...logs]
-      .filter(l => l.checkIn !== null)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.checkIn.localeCompare(a.checkIn));
+      .filter(l => l.checkIn !== null || (l.scanHistory && l.scanHistory.length > 0))
+      .sort((a, b) => {
+        const aTime = (a.scanHistory && a.scanHistory.length > 0 ? a.scanHistory[a.scanHistory.length - 1].time : a.checkIn || '00:00:00');
+        const bTime = (b.scanHistory && b.scanHistory.length > 0 ? b.scanHistory[b.scanHistory.length - 1].time : b.checkIn || '00:00:00');
+        return b.date.localeCompare(a.date) || bTime.localeCompare(aTime);
+      });
     return sorted.slice(0, 10);
   };
 
   // Payroll generator
   const getPayrollReport = () => {
+    const holidayDates = mockDb.getCompanyHolidayDates();
+
     return employees.map(emp => {
       const empLogs = logs.filter(l => l.employeeId === emp.id);
       
       const attendanceCount = empLogs.filter(l => l.checkIn !== null).length;
       const workHours = empLogs.reduce((acc, curr) => acc + curr.workHours, 0);
       const otHours = empLogs.reduce((acc, curr) => acc + curr.overtimeHours, 0);
-      const penalties = empLogs.reduce((acc, curr) => acc + curr.penaltyDeduction, 0);
+      const penalties = empLogs.reduce((acc, curr) => {
+        const isHoliday = holidayDates.includes(curr.date);
+        return acc + (isHoliday ? 0 : Number(curr.penaltyDeduction || 0));
+      }, 0);
       
       const otPay = otHours * emp.hourlyRate * (settings.otMultiplier || 1.5);
       
@@ -875,7 +956,7 @@ export default function Dashboard({ onViewKiosk }) {
         
         <div style={{ display: 'flex', gap: '1rem' }}>
           <button onClick={onViewKiosk} className="btn btn-primary" style={{ padding: '0.625rem 1.25rem', fontFamily: 'var(--font-mono)' }}>
-            <span style={{ position: 'relative', display: 'inline-flex', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#090d16', marginRight: '6px' }}>
+            <span style={{ position: 'relative', display: 'inline-flex', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2563eb', marginRight: '6px' }}>
               <span className="animate-pulse" style={{ position: 'absolute', display: 'inline-flex', height: '100%', width: '100%', borderRadius: '50%', backgroundColor: '#f8fafc', opacity: 0.75 }}></span>
             </span>
             LAUNCH KIOSK MODULE
@@ -888,6 +969,7 @@ export default function Dashboard({ onViewKiosk }) {
         {[
           { id: 'overview', name: 'Live Monitor' },
           { id: 'employees', name: 'Employee Directory' },
+          { id: 'credits', name: 'Credits' },
           { id: 'payroll', name: 'Payroll Automator' },
           { id: 'calendar', name: 'Attendance Calendar' }
         ].map(t => (
@@ -919,11 +1001,13 @@ export default function Dashboard({ onViewKiosk }) {
           {/* KPI Grid */}
           <div className="dashboard-kpi-grid">
             <div className="glass-panel kpi-card">
+              <div className="kpi-card-icon">👥</div>
               <div className="kpi-card-title" style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Active Employees</div>
               <div className="kpi-card-value" style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.25rem', color: 'var(--primary)' }}>{metrics.total}</div>
               <div className="kpi-card-footer" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>Surya Pharmacy Guild</div>
             </div>
             <div className="glass-panel kpi-card">
+              <div className="kpi-card-icon">✅</div>
               <div className="kpi-card-title" style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Checked In Today</div>
               <div className="kpi-card-value" style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.25rem', color: 'var(--status-success)' }}>
                 {metrics.checkedIn} <span style={{ fontSize: '1rem', fontWeight: 400, color: 'var(--text-muted)' }}>/ {metrics.total}</span>
@@ -933,6 +1017,7 @@ export default function Dashboard({ onViewKiosk }) {
               </div>
             </div>
             <div className="glass-panel kpi-card">
+              <div className="kpi-card-icon">⏰</div>
               <div className="kpi-card-title" style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Late Arrivals</div>
               <div className="kpi-card-value" style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.25rem', color: 'var(--status-warning)' }}>{metrics.late}</div>
               <div className="kpi-card-footer" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>After 09:15 AM threshold</div>
@@ -943,25 +1028,28 @@ export default function Dashboard({ onViewKiosk }) {
             
             {/* Live Attendance Ticker */}
             <div className="glass-panel" style={{ padding: '1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <div className="section-heading">
+                <h3>
                   <span style={{ width: '8px', height: '8px', backgroundColor: 'var(--primary)', borderRadius: '50%', boxShadow: '0 0 8px var(--primary)' }}></span>
                   Live Attendance Feed
                 </h3>
-                {logs.length > 0 && (
-                  <button 
-                    onClick={() => {
-                      if (confirm("Are you sure you want to clear all attendance logs? This will reset today's presence metrics.")) {
-                        mockDb.clearAllLogs();
-                        refreshData();
-                      }
-                    }}
-                    className="btn"
-                    style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid var(--status-danger)', color: 'var(--status-danger)', borderRadius: '4px', background: 'none' }}
-                  >
-                    Clear Feed
-                  </button>
-                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                  <span className="soft-pill">Live</span>
+                  {logs.length > 0 && (
+                    <button 
+                      onClick={() => {
+                        if (confirm("Are you sure you want to clear all attendance logs? This will reset today's presence metrics.")) {
+                          mockDb.clearAllLogs();
+                          refreshData();
+                        }
+                      }}
+                      className="btn"
+                      style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', border: '1px solid var(--status-danger)', color: 'var(--status-danger)', borderRadius: '4px', background: 'none' }}
+                    >
+                      Clear Feed
+                    </button>
+                  )}
+                </div>
               </div>
               
               <div className="table-container">
@@ -971,6 +1059,7 @@ export default function Dashboard({ onViewKiosk }) {
                       <th>Employee</th>
                       <th>Check In</th>
                       <th>Check Out</th>
+                      <th>Scan Timeline</th>
                       <th>Status</th>
                       <th style={{ textAlign: 'right' }}>Action</th>
                     </tr>
@@ -989,7 +1078,7 @@ export default function Dashboard({ onViewKiosk }) {
                           <tr key={log.id}>
                             <td>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                <img src={emp.avatar} alt="avatar" style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#0b0f19' }} />
+                                <img src={emp.avatar} alt="avatar" style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f1f5f9' }} />
                                 <div>
                                   <div style={{ fontWeight: 600 }}>{emp.name}</div>
                                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{emp.id}</div>
@@ -998,8 +1087,21 @@ export default function Dashboard({ onViewKiosk }) {
                             </td>
                             <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>{log.checkIn || '--'}</td>
                             <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>{log.checkOut || '--'}</td>
+                            <td style={{ fontSize: '0.72rem', color: 'var(--text-muted)', maxWidth: '220px' }}>
+                              {(log.scanHistory && log.scanHistory.length > 0) ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                  {log.scanHistory.map(entry => (
+                                    <span key={`${log.id}-${entry.step}`}>
+                                      {entry.step}. {entry.label} ({entry.time?.slice(0, 5)})
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                'No scan events yet'
+                              )}
+                            </td>
                             <td>
-                              <span className={`badge ${log.status === 'Late' ? 'badge-warning' : (log.status === 'Absent' ? 'badge-danger' : 'badge-success')}`}>
+                              <span className={`badge ${log.status === 'Late' ? 'badge-warning' : (log.status === 'Absent' ? 'badge-danger' : (log.status === 'Checked Out' ? 'badge-info' : 'badge-success'))}`}>
                                 {log.status}
                               </span>
                             </td>
@@ -1029,14 +1131,17 @@ export default function Dashboard({ onViewKiosk }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               
               <div className="glass-panel" style={{ padding: '1.5rem' }}>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '1rem' }}>Attendance Capacity</h3>
+                <div className="section-heading" style={{ marginBottom: '0.9rem' }}>
+                  <h3>Attendance Capacity</h3>
+                  <span className="soft-pill">Today</span>
+                </div>
                 
-                <div style={{ background: 'rgba(255,255,255,0.02)', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid rgba(255,255,255,0.04)' }}>
+                <div style={{ background: '#f8fafc', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid rgba(148,163,184,0.16)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.4rem' }}>
                     <span>Active Presence</span>
                     <span style={{ color: 'var(--primary)' }}>{metrics.checkedIn} / {metrics.total} ({metrics.total > 0 ? Math.round((metrics.checkedIn / metrics.total) * 100) : 0}%)</span>
                   </div>
-                  <div style={{ width: '100%', height: '6px', background: '#0b0f19', borderRadius: '3px', overflow: 'hidden' }}>
+                  <div style={{ width: '100%', height: '6px', background: '#e2e8f0', borderRadius: '3px', overflow: 'hidden' }}>
                     <div style={{ height: '100%', width: `${metrics.total > 0 ? Math.round((metrics.checkedIn / metrics.total) * 100) : 0}%`, background: 'var(--primary)', boxShadow: '0 0 6px var(--primary)' }}></div>
                   </div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.6rem', display: 'flex', justifyContent: 'space-between' }}>
@@ -1048,7 +1153,7 @@ export default function Dashboard({ onViewKiosk }) {
               </div>
 
               {/* Terminal Logs Simulation */}
-              <div className="glass-panel" style={{ padding: '1.5rem', background: '#05070c', fontFamily: 'var(--font-mono)', fontSize: '0.725rem', color: 'rgba(255,255,255,0.7)' }}>
+              <div className="glass-panel audit-shell" style={{ padding: '1.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.725rem', color: '#475569' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '0.4rem', marginBottom: '0.6rem', color: 'var(--primary)', fontWeight: 600 }}>
                   <span>SYSTEM AUDIT FEED</span>
                   <span className="animate-pulse">● LIVE</span>
@@ -1103,6 +1208,7 @@ export default function Dashboard({ onViewKiosk }) {
                 <tr>
                   <th>Employee</th>
                   <th>Role</th>
+                  <th>Credits</th>
                   <th>Face Bio</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -1112,7 +1218,7 @@ export default function Dashboard({ onViewKiosk }) {
                   <tr key={emp.id}>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <img src={emp.avatar} alt="avatar" style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#0b0f19' }} />
+                        <img src={emp.avatar} alt="avatar" style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#f1f5f9' }} />
                         <div>
                           <div style={{ fontWeight: 600 }}>{emp.name}</div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{emp.id}</div>
@@ -1120,6 +1226,17 @@ export default function Dashboard({ onViewKiosk }) {
                       </div>
                     </td>
                     <td>{emp.role}</td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                        <span style={{ fontWeight: 700, color: 'var(--primary)' }}>{Number(emp.totalCreditsThisMonth || 0)} credits</span>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>This month</span>
+                        {(emp.creditHistory || []).slice(-2).reverse().map(entry => (
+                          <span key={entry.id} style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                            +{entry.amount} • {entry.reason || 'Reward'}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
                     <td>
                       {emp.faceEnrolled ? (
                         <span className="badge badge-success" style={{ fontSize: '0.7rem' }}>Enrolled</span>
@@ -1135,11 +1252,18 @@ export default function Dashboard({ onViewKiosk }) {
                       )}
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.5rem' }}>
+                      <div style={{ display: 'inline-flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <button 
+                          onClick={() => handleOpenCreditModal(emp)} 
+                          className="btn btn-secondary" 
+                          style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem', borderRadius: '6px' }}
+                        >
+                          + Credit
+                        </button>
                         <button 
                           onClick={() => handleOpenEditModal(emp)} 
                           className="btn" 
-                          style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '6px', background: 'none' }}
+                          style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem', border: '1px solid rgba(148,163,184,0.18)', borderRadius: '6px', background: 'none' }}
                         >
                           Edit
                         </button>
@@ -1161,7 +1285,130 @@ export default function Dashboard({ onViewKiosk }) {
         </div>
       )}
 
-      {/* 3. Payroll Tab */}
+      {/* 3. Credits Tab */}
+      {activeTab === 'credits' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <div className="glass-panel" style={{ padding: '1.5rem' }}>
+            <div className="section-heading">
+              <div>
+                <h3>Rewards & Credits</h3>
+                <p className="section-caption">Recognize strong performance and reward consistent contribution.</p>
+              </div>
+              <span className="soft-pill">Monthly</span>
+            </div>
+
+            <div className="dashboard-kpi-grid">
+              <div className="glass-panel kpi-card">
+                <div className="kpi-card-icon">🏅</div>
+                <div className="kpi-card-title" style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Total Credits</div>
+                <div className="kpi-card-value" style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.25rem', color: 'var(--primary)' }}>
+                  {employees.reduce((sum, emp) => sum + Number(emp.totalCreditsThisMonth || 0), 0)}
+                </div>
+                <div className="kpi-card-footer" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>Awarded this month</div>
+              </div>
+              <div className="glass-panel kpi-card">
+                <div className="kpi-card-icon">✨</div>
+                <div className="kpi-card-title" style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Recent Awards</div>
+                <div className="kpi-card-value" style={{ fontSize: '2rem', fontWeight: 800, marginTop: '0.25rem', color: 'var(--secondary)' }}>
+                  {employees.reduce((sum, emp) => sum + (emp.creditHistory || []).length, 0)}
+                </div>
+                <div className="kpi-card-footer" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>Latest reward entries</div>
+              </div>
+              <div className="glass-panel kpi-card">
+                <div className="kpi-card-icon">🥇</div>
+                <div className="kpi-card-title" style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>Top Performer</div>
+                <div className="kpi-card-value" style={{ fontSize: '1.15rem', fontWeight: 800, marginTop: '0.25rem', color: 'var(--status-warning)' }}>
+                  {employees.length > 0 ? (() => {
+                    const topEmp = [...employees].sort((a, b) => Number(b.totalCreditsThisMonth || 0) - Number(a.totalCreditsThisMonth || 0))[0];
+                    return topEmp ? topEmp.name : '—';
+                  })() : '—'}
+                </div>
+                <div className="kpi-card-footer" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
+                  {employees.length > 0 ? (() => {
+                    const topEmp = [...employees].sort((a, b) => Number(b.totalCreditsThisMonth || 0) - Number(a.totalCreditsThisMonth || 0))[0];
+                    return topEmp ? `${Number(topEmp.totalCreditsThisMonth || 0)} credits` : 'No credits yet';
+                  })() : 'No credits yet'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-panel" style={{ padding: '1.5rem' }}>
+            <div className="section-heading">
+              <h3>Employee Credit Ledger</h3>
+              <span className="section-caption">Award credits directly from here.</span>
+            </div>
+
+            <div className="table-container">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Role</th>
+                    <th>Current Month</th>
+                    <th>Recent Notes</th>
+                    <th style={{ textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {employees.map(emp => (
+                    <tr key={emp.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <img src={emp.avatar} alt="avatar" style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#f1f5f9' }} />
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{emp.name}</div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{emp.id}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>{emp.role}</td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                          <span style={{ fontWeight: 700, color: 'var(--primary)' }}>{Number(emp.totalCreditsThisMonth || 0)} credits</span>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>This month</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                          {(emp.creditHistory || []).slice(-2).reverse().map(entry => (
+                            <span key={entry.id} style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                              +{entry.amount} • {entry.reason || 'Reward'}
+                            </span>
+                          ))}
+                          {(emp.creditHistory || []).length === 0 && (
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>No reward history yet</span>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button
+                            onClick={() => handleOpenCreditHistoryModal(emp)}
+                            className="btn btn-secondary"
+                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem', borderRadius: '6px' }}
+                          >
+                            History
+                          </button>
+                          <button
+                            onClick={() => handleOpenCreditModal(emp)}
+                            className="btn btn-primary"
+                            style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem', borderRadius: '6px' }}
+                          >
+                            Award Credit
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Payroll Tab */}
       {activeTab === 'payroll' && (
         <div className="glass-panel" style={{ padding: '1.5rem' }}>
           
@@ -1225,7 +1472,7 @@ export default function Dashboard({ onViewKiosk }) {
         </div>
       )}
 
-      {/* 4. Attendance Calendar Tab */}
+      {/* 5. Attendance Calendar Tab */}
       {activeTab === 'calendar' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           
@@ -1363,7 +1610,7 @@ export default function Dashboard({ onViewKiosk }) {
           {/* Details Breakdown Panel */}
           {selectedCalDate && (
             <div className="calendar-details-panel">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <div>
                   <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--primary)' }}>
                     Daily Breakdown: {new Date(selectedCalDate).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
@@ -1414,7 +1661,7 @@ export default function Dashboard({ onViewKiosk }) {
                             <tr key={emp.id}>
                               <td>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                  <img src={emp.avatar} alt="avatar" style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#0b0f19' }} />
+                                  <img src={emp.avatar} alt="avatar" style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#f1f5f9' }} />
                                   <div>
                                     <div style={{ fontWeight: 600 }}>{emp.name}</div>
                                     <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{emp.id}</div>
@@ -1457,12 +1704,139 @@ export default function Dashboard({ onViewKiosk }) {
         </div>
       )}
 
+      {creditHistoryEmployee && (
+        <div className="modal-overlay">
+          <div className="glass-panel modal-content" style={{ maxWidth: '560px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.5rem' }}>
+              <div>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Credit History</h2>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', marginTop: '0.2rem' }}>{creditHistoryEmployee.name} ({creditHistoryEmployee.id})</p>
+              </div>
+              <button onClick={() => setCreditHistoryEmployee(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '1.4rem', cursor: 'pointer' }}>&times;</button>
+            </div>
+
+            <div style={{ background: 'rgba(37, 99, 235, 0.08)', border: '1px solid rgba(37, 99, 235, 0.16)', borderRadius: 'var(--radius-md)', padding: '0.9rem 1rem', marginBottom: '1rem' }}>
+              <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)', fontWeight: 700 }}>Current Month</div>
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.25rem' }}>
+                {Number(creditHistoryEmployee.totalCreditsThisMonth || 0)} credits
+              </div>
+            </div>
+
+            <div className="table-container">
+              <table className="custom-table">
+                <thead>
+                  <tr>
+                    <th>Amount</th>
+                    <th>Reason</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {creditHistoryEntries.length === 0 ? (
+                    <tr>
+                      <td colSpan="3" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '1.5rem' }}>
+                        No reward history recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    creditHistoryEntries.map(entry => (
+                      <tr key={entry.id}>
+                        <td style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                          {editingCreditId === entry.id ? (
+                            <input
+                              type="number"
+                              min="1"
+                              value={editingCreditAmount}
+                              onChange={(e) => setEditingCreditAmount(e.target.value)}
+                              className="form-input"
+                              style={{ minWidth: '80px', padding: '0.35rem 0.5rem' }}
+                            />
+                          ) : (`+${entry.amount}`)}
+                        </td>
+                        <td>
+                          {editingCreditId === entry.id ? (
+                            <input
+                              type="text"
+                              value={editingCreditReason}
+                              onChange={(e) => setEditingCreditReason(e.target.value)}
+                              className="form-input"
+                              style={{ minWidth: '180px', padding: '0.35rem 0.5rem' }}
+                            />
+                          ) : (entry.reason || 'Reward')}
+                        </td>
+                        <td style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                          {entry.createdAt ? new Date(entry.createdAt).toLocaleString() : '—'}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          {editingCreditId === entry.id ? (
+                            <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                              <button type="button" className="btn btn-primary" style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }} onClick={() => handleSaveCreditEdit(entry)}>
+                                Save
+                              </button>
+                              <button type="button" className="btn btn-secondary" style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }} onClick={handleCancelEditCredit}>
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                              <button type="button" className="btn btn-secondary" style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }} onClick={() => handleStartEditCredit(entry)}>
+                                Edit
+                              </button>
+                              <button type="button" className="btn btn-danger" style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }} onClick={() => handleDeleteCredit(entry)}>
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
+              <button onClick={() => setCreditHistoryEmployee(null)} className="btn btn-secondary">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {creditModalEmployee && (
+        <div className="modal-overlay">
+          <div className="glass-panel modal-content" style={{ maxWidth: '420px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.5rem' }}>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>Award Credits</h2>
+              <button onClick={() => setCreditModalEmployee(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '1.4rem', cursor: 'pointer' }}>&times;</button>
+            </div>
+            <form onSubmit={handleSubmitCredit}>
+              <div className="form-group">
+                <label className="form-label">Employee</label>
+                <div style={{ fontWeight: 600, color: 'var(--primary)' }}>{creditModalEmployee.name} ({creditModalEmployee.id})</div>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Credit Amount</label>
+                <input type="number" min="1" value={creditAmount} onChange={(e) => setCreditAmount(e.target.value)} required className="form-input" placeholder="e.g. 150" />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Reason</label>
+                <input type="text" value={creditReason} onChange={(e) => setCreditReason(e.target.value)} className="form-input" placeholder="Excellent service" />
+              </div>
+              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
+                <button type="button" onClick={() => setCreditModalEmployee(null)} className="btn btn-secondary">Cancel</button>
+                <button type="submit" className="btn btn-primary">Save Credit</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Add / Edit Employee Modal */}
       {showAddModal && (
         <div className="modal-overlay">
           <div className="glass-panel modal-content" style={{ maxWidth: '500px', border: '1px solid rgba(255,255,255,0.12)' }}>
             
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.5rem' }}>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>{editingEmployee ? "Edit Employee Profile" : "Register New Employee"}</h2>
               <button 
                 onClick={() => setShowAddModal(false)}
@@ -1535,7 +1909,7 @@ export default function Dashboard({ onViewKiosk }) {
         <div className="modal-overlay">
           <div className="glass-panel modal-content" style={{ maxWidth: '460px', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
             
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid rgba(148,163,184,0.18)', paddingBottom: '0.5rem' }}>
               <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary)' }}>FACE REGISTRATION ENROLLMENT</h2>
               <button 
                 onClick={closeEnrollWizard}
@@ -1550,7 +1924,7 @@ export default function Dashboard({ onViewKiosk }) {
             </p>
 
             {/* Viewport Box */}
-            <div style={{ position: 'relative', width: '100%', aspectRatio: wizardAspectRatio, background: '#0b0f19', borderRadius: '12px', border: '2px solid var(--primary)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem', transition: 'aspect-ratio 0.3s ease' }}>
+            <div style={{ position: 'relative', width: '100%', aspectRatio: wizardAspectRatio, background: '#f8fafc', borderRadius: '12px', border: '2px solid var(--primary)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.5rem', transition: 'aspect-ratio 0.3s ease' }}>
               
               {/* HUD Canvas overlay */}
               {isEnrollCameraActive && (
@@ -1561,7 +1935,7 @@ export default function Dashboard({ onViewKiosk }) {
               )}
 
               {!modelsLoaded && (
-                <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#070b12', zIndex: 10 }}>
+                <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: 'rgba(248,250,252,0.95)', zIndex: 10 }}>
                   <span className="animate-pulse" style={{ color: 'var(--primary)', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
                     INITIALIZING BIOMETRIC SYSTEM...
                   </span>
@@ -1587,7 +1961,7 @@ export default function Dashboard({ onViewKiosk }) {
                   style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} 
                 />
               ) : (
-                <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: '#070b12' }}>
+                <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', background: 'rgba(248,250,252,0.95)' }}>
                   <svg width="40" height="40" fill="none" stroke="var(--primary)" strokeWidth="1.5" viewBox="0 0 24 24" className="animate-pulse">
                     <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z" />
                   </svg>
@@ -1688,7 +2062,7 @@ export default function Dashboard({ onViewKiosk }) {
                   style={{ 
                     width: '100%', 
                     padding: '0.85rem', 
-                    backgroundColor: enrollStatus === 'success' ? 'var(--status-success-glow)' : 'rgba(255,255,255,0.02)',
+                    backgroundColor: enrollStatus === 'success' ? 'var(--status-success-glow)' : '#f8fafc',
                     borderColor: enrollStatus === 'success' ? 'var(--status-success)' : 'var(--border-color)',
                     color: enrollStatus === 'success' ? 'var(--status-success)' : 'var(--text-main)',
                     fontFamily: 'var(--font-mono)',
